@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador de Swapping y reemplazo de páginas · FIFO · LRU · Óptimo</title>
+<style>
+  :root{
+    --navy:#1B2A4A; --teal:#2A9D8F; --amber:#FBF3D9; --gold:#C9A227;
+    --coral:#E76F51; --gray:#EEF0F2; --ink:#33383F; --row:#F4F7F7;
+    --teal-soft:#D7EFEC; --line:#D5DBDB; --white:#fff;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:#F7F9F9; color:var(--ink);
+    font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif; line-height:1.5;
+  }
+  .wrap{max-width:1060px; margin:0 auto; padding:20px 18px 60px;}
+  header.top{border-bottom:3px solid var(--teal); padding-bottom:12px; margin-bottom:18px;}
+  header.top .kicker{color:var(--teal); font-weight:700; font-size:13px; letter-spacing:.4px; text-transform:uppercase;}
+  header.top h1{margin:2px 0 4px; color:var(--navy); font-size:26px;}
+  header.top p{margin:0; font-size:14px; color:var(--ink);}
+  .mono{font-family:"Consolas","Monaco","Courier New",monospace;}
+
+  .panel{background:var(--white); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:16px;}
+  .panel h2{margin:0 0 12px; font-size:15px; color:var(--navy); text-transform:uppercase; letter-spacing:.3px;}
+
+  .controls-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px 24px;}
+  @media(max-width:720px){ .controls-grid{grid-template-columns:1fr;} }
+  label.fld{display:block; font-size:12px; font-weight:700; color:var(--navy); margin-bottom:6px; text-transform:uppercase; letter-spacing:.3px;}
+  input[type=text]{width:100%; padding:9px 11px; border:1.5px solid var(--line); border-radius:7px; font-size:15px;}
+  input[type=text]:focus{outline:none; border-color:var(--teal);}
+  .frames-row{display:flex; align-items:center; gap:12px;}
+  input[type=range]{flex:1; accent-color:var(--teal);}
+  .frames-val{font-weight:800; color:var(--navy); font-size:20px; min-width:26px; text-align:center;}
+
+  .algobar{display:flex; gap:8px; flex-wrap:wrap; margin-top:2px;}
+  .algobtn{flex:1; min-width:96px; padding:10px 6px; border:1.5px solid var(--teal); background:var(--white); color:var(--teal);
+    border-radius:8px; font-weight:700; font-size:14px; cursor:pointer; transition:.15s;}
+  .algobtn:hover{background:var(--teal-soft);}
+  .algobtn.active{background:var(--teal); color:#fff;}
+
+  .presets{display:flex; gap:8px; flex-wrap:wrap;}
+  .preset{padding:7px 12px; border:1px solid var(--gold); background:var(--amber); color:var(--navy);
+    border-radius:20px; font-size:12.5px; cursor:pointer; font-weight:600;}
+  .preset:hover{filter:brightness(.97);}
+
+  .playbar{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:4px;}
+  .pbtn{padding:9px 15px; border:none; border-radius:8px; font-weight:700; font-size:14px; cursor:pointer; color:#fff; background:var(--navy);}
+  .pbtn.ghost{background:var(--white); color:var(--navy); border:1.5px solid var(--navy);}
+  .pbtn:disabled{opacity:.4; cursor:not-allowed;}
+  .pbtn.play{background:var(--teal);}
+  .speed{display:flex; align-items:center; gap:8px; margin-left:auto; font-size:13px; color:var(--ink);}
+
+  /* Reference string strip */
+  .refstrip{display:flex; gap:6px; flex-wrap:wrap; margin-top:4px;}
+  .refcell{width:38px; height:44px; border-radius:7px; border:1.5px solid var(--line); background:var(--gray);
+    display:flex; align-items:center; justify-content:center; font-weight:800; font-size:18px; color:var(--navy);
+    position:relative; transition:.15s;}
+  .refcell.done{opacity:.45;}
+  .refcell.current{border-color:var(--navy); background:var(--navy); color:#fff; transform:translateY(-3px); box-shadow:0 4px 10px rgba(27,42,74,.25);}
+  .refcell.current.fault{background:var(--coral); border-color:var(--coral);}
+  .refcell.current.hit{background:var(--teal); border-color:var(--teal);}
+  .refcell .idx{position:absolute; top:-16px; left:0; right:0; text-align:center; font-size:10px; color:#9aa3ab; font-weight:600;}
+
+  /* Stage: RAM + swap */
+  .stage{display:grid; grid-template-columns:1.35fr .9fr; gap:18px; margin-top:6px;}
+  @media(max-width:720px){ .stage{grid-template-columns:1fr;} }
+  .zone{border-radius:10px; padding:0; overflow:hidden; border:2px solid var(--navy);}
+  .zone.swap{border-color:var(--teal);}
+  .zone .zhead{padding:8px 12px; font-weight:800; font-size:13px; color:#fff; letter-spacing:.3px; display:flex; justify-content:space-between; align-items:center;}
+  .zone.ram .zhead{background:var(--navy);}
+  .zone.swap .zhead{background:var(--teal);}
+  .zone .zbody{padding:12px; background:var(--white); min-height:180px;}
+  .zsub{font-size:11px; font-style:italic; color:#8a929a; margin:-4px 0 10px;}
+
+  .frame{display:flex; align-items:center; gap:12px; border:1.5px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:8px; background:var(--white); transition:.18s;}
+  .frame .fno{font-size:11px; color:#8a929a; font-weight:700; min-width:54px;}
+  .frame .fpage{font-size:22px; font-weight:800; color:var(--navy); font-family:"Consolas","Monaco",monospace;}
+  .frame .ftag{margin-left:auto; font-size:11px; font-weight:700; padding:2px 8px; border-radius:12px;}
+  .frame.empty .fpage{color:#c3cad0;}
+  .frame.hit{border-color:var(--teal); background:var(--teal-soft);}
+  .frame.hit .ftag{background:var(--teal); color:#fff;}
+  .frame.loaded{border-color:var(--coral); background:#FCE9E3;}
+  .frame.loaded .ftag{background:var(--coral); color:#fff;}
+  .frame.victim{border-color:var(--gold); background:var(--amber);}
+
+  .swapitem{display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; margin:0 8px 8px 0;
+    border-radius:8px; border:1.5px dashed var(--gold); background:var(--amber); font-weight:800; color:var(--navy);
+    font-family:"Consolas","Monaco",monospace; font-size:18px;}
+  .swap-empty{color:#a9b0b7; font-size:13px; font-style:italic;}
+
+  /* Explanation */
+  .explain{border-left:5px solid var(--teal); background:var(--gray); border-radius:0 8px 8px 0; padding:12px 16px; margin-top:16px; font-size:14.5px;}
+  .explain b{color:var(--navy);}
+  .explain .badge{display:inline-block; font-weight:800; padding:1px 9px; border-radius:12px; font-size:12px; margin-right:8px; color:#fff;}
+  .badge.f{background:var(--coral);} .badge.h{background:var(--teal);}
+
+  /* Stats */
+  .stats{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;}
+  .stat{flex:1; min-width:120px; border:1px solid var(--line); border-radius:9px; padding:10px 14px; text-align:center; background:var(--white);}
+  .stat .lab{font-size:11px; text-transform:uppercase; letter-spacing:.4px; color:#8a929a; font-weight:700;}
+  .stat .val{font-size:26px; font-weight:800; color:var(--navy); font-family:"Consolas","Monaco",monospace;}
+  .stat.fault .val{color:var(--coral);} .stat.hit .val{color:var(--teal);}
+
+  /* Comparison */
+  .cmp-row{display:flex; align-items:center; gap:12px; margin-bottom:10px;}
+  .cmp-name{width:78px; font-weight:800; color:var(--navy); font-size:14px;}
+  .cmp-track{flex:1; background:var(--gray); border-radius:20px; height:26px; overflow:hidden; position:relative;}
+  .cmp-fill{height:100%; border-radius:20px; display:flex; align-items:center; justify-content:flex-end; padding-right:10px; color:#fff; font-weight:800; font-size:13px; transition:width .4s;}
+  .cmp-best{margin-left:6px; font-size:11px; font-weight:800; color:var(--teal);}
+  .cmp-note{font-size:12.5px; color:#8a929a; font-style:italic; margin-top:2px;}
+
+  .legend{display:flex; gap:16px; flex-wrap:wrap; font-size:12.5px; color:var(--ink); margin-top:6px;}
+  .legend span{display:inline-flex; align-items:center; gap:6px;}
+  .dot{width:13px; height:13px; border-radius:4px; display:inline-block;}
+  details.note{margin-top:14px; font-size:13px; color:var(--ink);}
+  details.note summary{cursor:pointer; font-weight:700; color:var(--navy);}
+  footer{margin-top:24px; font-size:12px; color:#9aa3ab; text-align:center;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="kicker">Sistemas Operativos · Gestión de memoria</div>
+    <h1>Simulador de swapping y reemplazo de páginas</h1>
+    <p>Observá cómo un fallo de página dispara el <b>swap out</b> de una víctima y el <b>swap in</b> de la página pedida — y compará FIFO, LRU y Óptimo sobre la misma cadena.</p>
+  </header>
+
+  <!-- CONFIG -->
+  <div class="panel">
+    <h2>1 · Configuración</h2>
+    <div class="controls-grid">
+      <div>
+        <label class="fld" for="ref">Cadena de referencia de páginas</label>
+        <input type="text" id="ref" class="mono" value="7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1">
+        <div class="presets" style="margin-top:10px;">
+          <span class="preset" data-ref="7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1" data-f="3">Clásico (Silberschatz)</span>
+          <span class="preset" data-ref="1 2 3 4 1 2 5 1 2 3 4 5" data-f="3">Anomalía de Belady</span>
+          <span class="preset" data-ref="2 3 2 1 5 2 4 5 3 2 5 2" data-f="4">Localidad</span>
+          <span class="preset" data-ref="0 1 2 3 4 5 6 7 0 1 2 3" data-f="4">Sin reuso</span>
+          <span class="preset" id="rnd">Aleatoria</span>
+        </div>
+      </div>
+      <div>
+        <label class="fld" for="frames">Marcos en RAM: <span class="frames-val" id="fval">3</span></label>
+        <div class="frames-row">
+          <span class="mono">1</span>
+          <input type="range" id="frames" min="1" max="7" value="3">
+          <span class="mono">7</span>
+        </div>
+        <label class="fld" style="margin-top:16px;">Algoritmo de reemplazo</label>
+        <div class="algobar" id="algobar">
+          <button class="algobtn active" data-alg="FIFO">FIFO</button>
+          <button class="algobtn" data-alg="LRU">LRU</button>
+          <button class="algobtn" data-alg="OPT">Óptimo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SIM -->
+  <div class="panel">
+    <h2>2 · Simulación paso a paso</h2>
+    <div class="playbar">
+      <button class="pbtn ghost" id="reset">⟲ Reiniciar</button>
+      <button class="pbtn ghost" id="prev">◀ Atrás</button>
+      <button class="pbtn play" id="play">▶ Reproducir</button>
+      <button class="pbtn ghost" id="next">Adelante ▶</button>
+      <div class="speed">
+        Velocidad
+        <input type="range" id="speed" min="1" max="5" value="3" style="width:90px;">
+      </div>
+    </div>
+
+    <div class="refstrip" id="refstrip" style="margin-top:16px;"></div>
+
+    <div class="stage">
+      <div class="zone ram">
+        <div class="zhead"><span>MEMORIA PRINCIPAL · RAM</span><span id="ramcount" class="mono">0/3</span></div>
+        <div class="zbody">
+          <div class="zsub">acceso rápido · capacidad limitada</div>
+          <div id="ramframes"></div>
+        </div>
+      </div>
+      <div class="zone swap">
+        <div class="zhead"><span>ÁREA DE SWAP · DISCO</span></div>
+        <div class="zbody">
+          <div class="zsub">páginas expulsadas de la RAM (swap out)</div>
+          <div id="swaparea"><span class="swap-empty">— vacía —</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="explain" id="explain">Pulsá <b>Reproducir</b> o <b>Adelante</b> para comenzar. La RAM arranca vacía.</div>
+
+    <div class="stats">
+      <div class="stat fault"><div class="lab">Fallos de página</div><div class="val" id="s-fault">0</div></div>
+      <div class="stat hit"><div class="lab">Aciertos</div><div class="val" id="s-hit">0</div></div>
+      <div class="stat"><div class="lab">Referencias</div><div class="val" id="s-ref">0</div></div>
+      <div class="stat"><div class="lab">Tasa de fallos</div><div class="val" id="s-rate">0%</div></div>
+    </div>
+
+    <div class="legend">
+      <span><i class="dot" style="background:var(--coral)"></i> Fallo (swap in)</span>
+      <span><i class="dot" style="background:var(--teal)"></i> Acierto (ya en RAM)</span>
+      <span><i class="dot" style="background:var(--gold)"></i> Víctima (swap out)</span>
+    </div>
+  </div>
+
+  <!-- COMPARISON -->
+  <div class="panel">
+    <h2>3 · Comparación de algoritmos <span style="font-weight:400;text-transform:none;letter-spacing:0;color:#8a929a;font-size:13px;">(misma cadena, mismos marcos)</span></h2>
+    <div id="cmp"></div>
+    <div class="cmp-note" id="cmp-note"></div>
+    <details class="note">
+      <summary>Para pensar (antes de mirar las barras)</summary>
+      <p style="margin:8px 0 0;">¿Cuál esperás que falle menos? El <b>Óptimo</b> es el límite inferior teórico: ningún algoritmo real puede superarlo porque “ve el futuro”. Probá la <b>Anomalía de Belady</b> con FIFO subiendo los marcos de 3 a 4: ¿los fallos bajan… o suben? Encontrá el caso y explicá por qué solo le pasa a FIFO y nunca a LRU ni a Óptimo.</p>
+    </details>
+  </div>
+
+  <details class="note panel">
+    <summary>Nota sobre el modelo (simplificaciones)</summary>
+    <p>Para mantener la claridad pedagógica, este simulador asume que <b>toda víctima se escribe al área de swap</b> (swap out) y que cualquier página pedida que estuvo en swap vuelve por <b>swap in</b>. En un sistema real solo se escriben al disco las páginas <b>modificadas</b> (bit <i>dirty</i>); una página limpia se descarta sin escribir. Además, "Óptimo" (algoritmo de Belady) es teórico: requiere conocer las referencias futuras, por lo que sirve como cota de comparación, no como algoritmo implementable.</p>
+  </details>
+
+  <footer>Herramienta offline para el aula · Profesorado de Informática (CFE-ANEP)</footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var refEl=document.getElementById('ref'),
+      framesEl=document.getElementById('frames'),
+      fval=document.getElementById('fval'),
+      refstrip=document.getElementById('refstrip'),
+      ramframes=document.getElementById('ramframes'),
+      swaparea=document.getElementById('swaparea'),
+      ramcount=document.getElementById('ramcount'),
+      explain=document.getElementById('explain'),
+      cmp=document.getElementById('cmp'),
+      cmpNote=document.getElementById('cmp-note');
+
+  var ALG='FIFO', steps=[], cur=-1, timer=null, playing=false, nFrames=3, refArr=[];
+
+  function parseRef(){
+    var raw=refEl.value.trim().replace(/,/g,' ').split(/\s+/).filter(function(x){return x!=='';});
+    var out=[];
+    for(var i=0;i<raw.length;i++){ var n=parseInt(raw[i],10); if(!isNaN(n)) out.push(n); }
+    return out;
+  }
+
+  // ---- Motor: precomputa todos los pasos para un algoritmo ----
+  function simulate(ref, F, alg){
+    var frames=[];            // páginas en RAM (por slot); undefined = vacío
+    var loadTime={};          // FIFO: cuándo entró a RAM
+    var lastUse={};           // LRU: último uso
+    var inSwap={};            // páginas actualmente en área de swap
+    var faults=0, hits=0, clock=0;
+    var stepList=[];
+
+    function nextUse(page, from){ // OPT: distancia al próximo uso (Infinity si no vuelve)
+      for(var k=from;k<ref.length;k++){ if(ref[k]===page) return k; }
+      return Infinity;
+    }
+
+    for(var i=0;i<ref.length;i++){
+      var page=ref[i]; clock++;
+      var slot=frames.indexOf(page);
+      var st={pos:i, page:page, frames:null, victim:null, victimSlot:-1,
+              action:'', swapIn:false, explain:'', faults:0, hits:0,
+              swapList:null};
+
+      if(slot!==-1){
+        // ACIERTO
+        hits++; lastUse[page]=clock;
+        st.action='hit';
+        st.explain='<span class="badge h">ACIERTO</span> La página <b>'+page+'</b> ya está en RAM. No hay acceso a disco.';
+      } else {
+        // FALLO
+        faults++;
+        var empty=frames.indexOf(undefined);
+        var cameFromSwap=!!inSwap[page];
+        if(empty===-1 && frames.length<F){ empty=frames.length; } // aún hay slots sin crear
+        if(empty!==-1){
+          // hay marco libre
+          frames[empty]=page; st.victimSlot=empty;
+          loadTime[page]=clock; lastUse[page]=clock;
+          if(cameFromSwap) delete inSwap[page];
+          st.action='load-empty';
+          st.swapIn=cameFromSwap;
+          st.explain='<span class="badge f">FALLO</span> La página <b>'+page+'</b> no está en RAM, pero hay un marco libre. '+
+            (cameFromSwap? 'Se trae desde el swap (<b>swap in</b>) y se coloca en el marco '+(empty+1)+'.' :
+                           'Se carga por primera vez en el marco '+(empty+1)+'.');
+        } else {
+          // RAM llena -> elegir víctima según algoritmo
+          var vslot=0, reason='';
+          if(alg==='FIFO'){
+            var oldest=Infinity;
+            for(var s=0;s<frames.length;s++){ var t=loadTime[frames[s]]; if(t<oldest){oldest=t; vslot=s;} }
+            reason='es la que entró primero a la RAM';
+          } else if(alg==='LRU'){
+            var lru=Infinity;
+            for(var s2=0;s2<frames.length;s2++){ var t2=lastUse[frames[s2]]; if(t2<lru){lru=t2; vslot=s2;} }
+            reason='es la usada menos recientemente';
+          } else { // OPT
+            var farthest=-1, anyNever=false;
+            for(var s3=0;s3<frames.length;s3++){
+              var d=nextUse(frames[s3], i+1);
+              if(d>farthest){ farthest=d; vslot=s3; }
+            }
+            reason=(farthest===Infinity)? 'no se vuelve a usar en toda la cadena'
+                                        : 'es la que tardará más en volver a usarse (próximo uso en la posición '+(farthest+1)+')';
+          }
+          var victim=frames[vslot];
+          inSwap[victim]=true;              // swap out de la víctima
+          delete loadTime[victim]; // sale de RAM
+          frames[vslot]=page;
+          loadTime[page]=clock; lastUse[page]=clock;
+          if(cameFromSwap) delete inSwap[page];
+          st.action='fault-replace'; st.victim=victim; st.victimSlot=vslot; st.swapIn=cameFromSwap;
+          st.explain='<span class="badge f">FALLO</span> La página <b>'+page+'</b> no está y la RAM está llena. '+
+            'Víctima: página <b>'+victim+'</b> ('+reason+'). Se hace <b>swap out</b> de '+victim+' y '+
+            (cameFromSwap? '<b>swap in</b> de '+page+' desde el disco' : 'se carga '+page)+
+            ' en el marco '+(vslot+1)+'.';
+        }
+      }
+      st.frames=frames.slice();
+      st.faults=faults; st.hits=hits;
+      st.swapList=Object.keys(inSwap).map(Number).sort(function(a,b){return a-b;});
+      stepList.push(st);
+    }
+    return {steps:stepList, faults:faults, hits:hits};
+  }
+
+  function countFaults(ref,F,alg){ return simulate(ref,F,alg).faults; }
+
+  // ---- Render ----
+  function renderRefStrip(){
+    refstrip.innerHTML='';
+    refArr.forEach(function(p,i){
+      var c=document.createElement('div'); c.className='refcell';
+      c.innerHTML='<span class="idx">'+(i+1)+'</span>'+p;
+      if(i<cur) c.classList.add('done');
+      if(i===cur){
+        c.classList.add('current');
+        var st=steps[cur];
+        c.classList.add(st.action==='hit'?'hit':'fault');
+      }
+      refstrip.appendChild(c);
+    });
+  }
+
+  function renderFrames(){
+    ramframes.innerHTML='';
+    var st = cur>=0 ? steps[cur] : null;
+    var arr = st ? st.frames : [];
+    var filled=0;
+    for(var s=0;s<nFrames;s++){
+      var page = arr[s];
+      var div=document.createElement('div'); div.className='frame';
+      var tag='';
+      if(page===undefined){
+        div.classList.add('empty');
+        div.innerHTML='<span class="fno">Marco '+(s+1)+'</span><span class="fpage">—</span>';
+      } else {
+        filled++;
+        if(st){
+          if(st.action==='hit' && st.page===page){ div.classList.add('hit'); tag='<span class="ftag">acierto</span>'; }
+          else if((st.action==='fault-replace'||st.action==='load-empty') && st.page===page && s===st.victimSlot){
+            div.classList.add('loaded'); tag='<span class="ftag">'+(st.swapIn?'swap in':'cargada')+'</span>';
+          }
+        }
+        div.innerHTML='<span class="fno">Marco '+(s+1)+'</span><span class="fpage">'+page+'</span>'+tag;
+      }
+      ramframes.appendChild(div);
+    }
+    ramcount.textContent=filled+'/'+nFrames;
+  }
+
+  function renderSwap(){
+    var st = cur>=0 ? steps[cur] : null;
+    var list = st ? st.swapList : [];
+    if(!list || list.length===0){ swaparea.innerHTML='<span class="swap-empty">— vacía —</span>'; return; }
+    swaparea.innerHTML='';
+    list.forEach(function(p){
+      var d=document.createElement('span'); d.className='swapitem';
+      if(st && st.victim===p){ d.style.borderStyle='solid'; d.style.borderColor='var(--gold)'; d.title='recién expulsada'; }
+      d.textContent=p; swaparea.appendChild(d);
+    });
+  }
+
+  function renderStats(){
+    var st = cur>=0 ? steps[cur] : null;
+    var f = st? st.faults:0, h = st? st.hits:0, r=(cur+1);
+    document.getElementById('s-fault').textContent=f;
+    document.getElementById('s-hit').textContent=h;
+    document.getElementById('s-ref').textContent=r;
+    document.getElementById('s-rate').textContent = r? Math.round(f/r*100)+'%' : '0%';
+  }
+
+  function renderExplain(){
+    if(cur<0){ explain.innerHTML='Pulsá <b>Reproducir</b> o <b>Adelante</b> para comenzar. La RAM arranca vacía.'; return; }
+    explain.innerHTML=steps[cur].explain;
+  }
+
+  function renderCompare(){
+    var algs=[{k:'FIFO',n:'FIFO'},{k:'LRU',n:'LRU'},{k:'OPT',n:'Óptimo'}];
+    var vals=algs.map(function(a){ return {n:a.n, k:a.k, f:countFaults(refArr,nFrames,a.k)}; });
+    var max=Math.max.apply(null, vals.map(function(v){return v.f;}))||1;
+    var best=Math.min.apply(null, vals.map(function(v){return v.f;}));
+    cmp.innerHTML='';
+    vals.forEach(function(v){
+      var color = v.k==='OPT' ? 'var(--teal)' : (v.k==='FIFO' ? 'var(--navy)' : 'var(--gold)');
+      var row=document.createElement('div'); row.className='cmp-row';
+      row.innerHTML='<div class="cmp-name">'+v.n+'</div>'+
+        '<div class="cmp-track"><div class="cmp-fill" style="width:'+Math.max(12,(v.f/max*100))+'%;background:'+color+'">'+v.f+' fallos</div></div>'+
+        (v.f===best?'<span class="cmp-best">◀ mejor</span>':'<span class="cmp-best" style="visibility:hidden">◀</span>');
+      cmp.appendChild(row);
+    });
+    cmpNote.textContent='Sobre '+refArr.length+' referencias con '+nFrames+' marco(s). El Óptimo marca el mínimo posible.';
+  }
+
+  function renderAll(){ renderRefStrip(); renderFrames(); renderSwap(); renderStats(); renderExplain(); }
+
+  // ---- Control ----
+  function rebuild(){
+    stop();
+    refArr=parseRef();
+    nFrames=parseInt(framesEl.value,10);
+    var r=simulate(refArr,nFrames,ALG);
+    steps=r.steps; cur=-1;
+    renderAll(); renderCompare();
+  }
+  function stepNext(){ if(cur<steps.length-1){ cur++; renderAll(); } else { stop(); } }
+  function stepPrev(){ if(cur>-1){ cur--; renderAll(); } }
+  function reset(){ stop(); cur=-1; renderAll(); }
+  function stop(){ playing=false; if(timer){clearInterval(timer); timer=null;} document.getElementById('play').innerHTML='▶ Reproducir'; document.getElementById('play').classList.add('play'); }
+  function play(){
+    if(playing){ stop(); return; }
+    if(cur>=steps.length-1) cur=-1;
+    playing=true; document.getElementById('play').innerHTML='❚❚ Pausar'; document.getElementById('play').classList.remove('play');
+    var speeds={1:1400,2:1000,3:700,4:450,5:250};
+    timer=setInterval(function(){ if(cur<steps.length-1) stepNext(); else stop(); }, speeds[document.getElementById('speed').value]||700);
+  }
+
+  // ---- Eventos ----
+  framesEl.addEventListener('input', function(){ fval.textContent=framesEl.value; rebuild(); });
+  refEl.addEventListener('change', rebuild);
+  document.getElementById('next').addEventListener('click', function(){ stop(); stepNext(); });
+  document.getElementById('prev').addEventListener('click', function(){ stop(); stepPrev(); });
+  document.getElementById('reset').addEventListener('click', reset);
+  document.getElementById('play').addEventListener('click', play);
+  document.getElementById('speed').addEventListener('input', function(){ if(playing){ stop(); play(); } });
+
+  document.querySelectorAll('.algobtn').forEach(function(b){
+    b.addEventListener('click', function(){
+      document.querySelectorAll('.algobtn').forEach(function(x){x.classList.remove('active');});
+      b.classList.add('active'); ALG=b.getAttribute('data-alg'); rebuild();
+    });
+  });
+  document.querySelectorAll('.preset[data-ref]').forEach(function(p){
+    p.addEventListener('click', function(){
+      refEl.value=p.getAttribute('data-ref');
+      var f=p.getAttribute('data-f'); if(f){ framesEl.value=f; fval.textContent=f; }
+      rebuild();
+    });
+  });
+  document.getElementById('rnd').addEventListener('click', function(){
+    var len=14+Math.floor(Math.random()*6), maxp=5+Math.floor(Math.random()*3), a=[];
+    for(var i=0;i<len;i++) a.push(Math.floor(Math.random()*maxp));
+    refEl.value=a.join(' '); rebuild();
+  });
+
+  rebuild();
+})();
+</script>
+</body>
+</html>
